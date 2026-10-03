@@ -27,24 +27,24 @@ const ITEMS = [
   "元氣茶酵素-2025袋裝",
   "元氣茶酵素-2025盒裝",
   "元氣茶酵素-空白鋁袋",
-  "早安小一號綠咖啡 90入",
-  "早安小一號綠咖啡 30入",
-  "減脂咖啡 90入",
-  "元氣益生菌 2克/包",
+  "早安小一號綠咖啡90入",
+  "早安小一號綠咖啡30入",
+  "減脂咖啡90入",
+  "元氣益生菌2克/包",
   "完膜肽健衛兵-升級版",
-  "新 A 肽-15ml 滴管瓶",
-  "新超肽-真空瓶 30ml",
-  "新姬肽御寵呼呼霜 30ml-盒",
-  "美白精華液 2026-50ml-盒",
-  "水漾肌保濕活膚露 100ml-盒",
-  "無痕肌修膚水凝乳 30ml盒-軟管",
+  "新A肽-15ml滴管瓶",
+  "新超肽-真空瓶30ml",
+  "新姬肽御寵呼呼霜30ml-盒",
+  "美白精華液2026-50ml-盒",
+  "水漾肌保濕活膚露100ml-盒",
+  "無痕肌修膚水凝乳30ml盒-軟管",
   "大水凝乳",
-  "MW 肽極粹安撫面膜",
+  "MW肽極粹安撫面膜",
   "青春調理凝膠15ml盒",
   "MinWin口腔護理保健液",
-  "勇腱潤節舒緩霜 30ML",
-  "大勇腱 250ml",
-  "即克鬆 15mL-盒"
+  "勇腱潤節舒緩霜30ML",
+  "大勇腱250ml",
+  "即克鬆15mL-盒"
 ];
 
 const SHEET_BASE =
@@ -313,8 +313,12 @@ function loadStock(){
         const expiry = normalizeExpiry(expiryRaw);
         const num = Number(String(stockRaw).replace(/,/g, ""));
 
-        if(!(name in totals)) totals[name] = 0;
-        if(Number.isFinite(num)) totals[name] += num;
+        // 總庫存只統計「有填效期」的批次。
+        // C 欄空白代表舊制資料，只保留在批次清單供辨識，不計入總庫存。
+        if(expiry){
+          if(!(name in totals)) totals[name] = 0;
+          if(Number.isFinite(num)) totals[name] += num;
+        }
 
         if(!batches[name]) batches[name] = [];
         batches[name].push({
@@ -331,7 +335,7 @@ function loadStock(){
       refreshStockPills();
       renderSelected();
 
-      const matched = ITEMS.filter(name => name in STOCK_TOTAL).length;
+      const matched = ITEMS.filter(name => name in STOCK_BATCHES).length;
       $("stockSyncText").textContent =
         `庫存與效期已更新；固定品項匹配 ${matched}/${ITEMS.length}。`;
     }catch(err){
