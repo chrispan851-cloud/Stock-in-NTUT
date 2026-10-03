@@ -154,6 +154,32 @@ function defaultExpiry(name){
   return hasOld ? "未記效期" : "";
 }
 
+function syncPaymentFields(){
+  const paid = $("paymentStatus").value === "收入日期";
+  $("paymentDateField").classList.toggle("hidden", !paid);
+  $("paymentDate").disabled = !paid;
+  $("paymentDate").required = paid;
+  if(!paid) $("paymentDate").value = "";
+}
+
+function paymentNoteValue(status, date){
+  if(status === "未收" || status === "免收" || status === "！") return status;
+  if(status !== "收入日期") throw new Error("請選擇款項狀態。");
+  const match = String(date || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(!match) throw new Error("請填寫收入日期。");
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(0);
+  parsed.setUTCHours(0, 0, 0, 0);
+  parsed.setUTCFullYear(year, month - 1, day);
+  if(year < 1912 || parsed.getUTCFullYear() !== year ||
+     parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day){
+    throw new Error("請填寫有效的西元收入日期。");
+  }
+  return `收入日期 ${date}`;
+}
+
 function init(){
   $("date").value = localToday();
 
@@ -162,6 +188,8 @@ function init(){
     PEOPLE.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
 
   $("type").addEventListener("change", renderSelected);
+  $("paymentStatus").addEventListener("change", syncPaymentFields);
+  syncPaymentFields();
 
   renderPicker();
   renderSelected();
@@ -456,6 +484,14 @@ $("recordForm").addEventListener("submit", async e => {
     }
   }
 
+  let paymentNote;
+  try{
+    paymentNote = paymentNoteValue($("paymentStatus").value, $("paymentDate").value);
+  }catch(err){
+    alert(err.message);
+    return;
+  }
+
   const common = {
     date: $("date").value,
     type: $("type").value,
@@ -463,7 +499,7 @@ $("recordForm").addEventListener("submit", async e => {
     customer: $("customer").value.trim(),
     content: $("content").value.trim(),
     note: $("note").value.trim(),
-    paymentNote: $("paymentNote").value.trim()
+    paymentNote
   };
 
   const batch = names.map(name => ({
@@ -491,6 +527,8 @@ $("recordForm").addEventListener("submit", async e => {
       `<span class="status-ok">已執行 ${sent} 筆 Google Form 送出。</span>`;
 
     SELECTED.clear();
+    $("paymentStatus").value = "";
+    syncPaymentFields();
     renderPicker();
     renderSelected();
 

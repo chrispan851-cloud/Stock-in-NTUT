@@ -47,11 +47,21 @@
           </label>
 
           <label>備註
-            <input id="note" type="text" placeholder="可留空" />
+            <input id="note" type="text" placeholder="lab、私或其他" />
           </label>
 
-          <label>款項備註
-            <input id="paymentNote" type="text" placeholder="可留空" />
+          <label>款項狀態
+            <select id="paymentStatus" required>
+              <option value="">請選擇</option>
+              <option value="未收">未收</option>
+              <option value="收入日期">收入日期</option>
+              <option value="免收">免收</option>
+              <option value="！">！</option>
+            </select>
+          </label>
+
+          <label id="paymentDateField" class="hidden">收入日期
+            <input id="paymentDate" type="date" disabled />
           </label>
         </div>
 
