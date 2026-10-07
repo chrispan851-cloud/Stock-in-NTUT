@@ -77,6 +77,9 @@ function normalizeExpiry(raw){
   const s = String(raw ?? "").trim();
   if(!s) return "";
 
+  const compact=s.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if(compact) return `${compact[1]}-${compact[2]}-${compact[3]}`;
+
   // Google GViz date value, e.g. Date(2028,2,31)
   const gv = s.match(/^Date\((\d+),(\d+),(\d+)\)$/);
   if(gv){
@@ -393,26 +396,73 @@ function loadStock(){
   document.body.appendChild(script);
 }
 
+function dateQuestionFields(entry, value, label){
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(!match) throw new Error(`${label}必須是完整日期。`);
+  const y=Number(match[1]), m=Number(match[2]), d=Number(match[3]);
+  const check=new Date(0);
+  check.setUTCFullYear(y,m-1,d);
+  if(check.getUTCFullYear()!==y || check.getUTCMonth()!==m-1 || check.getUTCDate()!==d) throw new Error(`${label}不是有效日期。`);
+  return {[entry+"_year"]:String(y),[entry+"_month"]:String(m),[entry+"_day"]:String(d)};
+}
+
+function submissionFields(record){
+  const value = String(record.expiry || "");
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(!match) throw new Error(`${record.item} 的效期必須是完整日期；Google 表單不接受「未記效期」或「待填」。`);
+  const y = Number(match[1]), m = Number(match[2]), d = Number(match[3]);
+  const parsed = new Date(0);
+  parsed.setUTCHours(0,0,0,0);
+  parsed.setUTCFullYear(y,m-1,d);
+  if(parsed.getUTCFullYear()!==y || parsed.getUTCMonth()!==m-1 || parsed.getUTCDate()!==d){
+    throw new Error(`${record.item} 的效期不是有效日期。`);
+  }
+  return {
+    ...dateQuestionFields(ENTRY.date, record.date, "日期"),
+    [ENTRY.item]: record.item,
+    [ENTRY.type]: record.type,
+    [ENTRY.person]: record.person,
+    [ENTRY.qty]: record.qty,
+    [ENTRY.customer]: record.customer,
+    [ENTRY.content]: record.content,
+    [ENTRY.note]: record.note,
+    [ENTRY.paymentNote]: record.paymentNote,
+    // Google Forms DATE question: submit separate date components.
+    [ENTRY.expiry + "_year"]: String(y),
+    [ENTRY.expiry + "_month"]: String(m),
+    [ENTRY.expiry + "_day"]: String(d)
+  };
+}
+
+function responseBox(){
+  let box = $("googleResponses");
+  if(!box){
+    box = document.createElement("div");
+    box.id = "googleResponses";
+    $("statusBox").insertAdjacentElement("afterend", box);
+  }
+  return box;
+}
+
 function submitOne(record){
   return new Promise((resolve, reject) => {
+    let fields;
+    try{ fields = submissionFields(record); }catch(err){ reject(err); return; }
+    const target = "googleReply_" + Date.now() + "_" + Math.random().toString(36).slice(2);
+    const details = document.createElement("details");
+    details.style.margin = "12px 18px";
+    const summary = document.createElement("summary");
+    summary.textContent = `${record.item}：正在送出（可展開查看 Google 回應）`;
+    const frame = document.createElement("iframe");
+    frame.name = target;
+    frame.title = `${record.item} 的 Google 表單回應`;
+    frame.style.cssText = "width:100%;height:340px;border:1px solid #d0d7de;";
+    details.append(summary, frame);
     const form = document.createElement("form");
     form.method = "POST";
     form.action = FORM_URL;
-    form.target = "googleFormSink";
+    form.target = target;
     form.style.display = "none";
-
-    const fields = {
-      [ENTRY.date]: record.date,
-      [ENTRY.item]: record.item,
-      [ENTRY.type]: record.type,
-      [ENTRY.person]: record.person,
-      [ENTRY.qty]: record.qty,
-      [ENTRY.customer]: record.customer,
-      [ENTRY.content]: record.content,
-      [ENTRY.note]: record.note,
-      [ENTRY.paymentNote]: record.paymentNote,
-      [ENTRY.expiry]: record.expiry
-    };
 
     Object.entries(fields).forEach(([name, value]) => {
       const input = document.createElement("input");
@@ -424,16 +474,27 @@ function submitOne(record){
 
     document.body.appendChild(form);
 
-    try{
-      form.submit();
-      setTimeout(() => {
-        form.remove();
-        resolve();
-      }, 900);
-    }catch(err){
+    let finished = false;
+    const finish = received => {
+      if(finished) return;
+      finished = true;
+      clearTimeout(timer);
+      summary.textContent = `${record.item}：${received ? "已載入 Google 回應，請展開確認是否收件" : "回應尚未載入，請核對 Sheet 後再決定是否重送"}`;
       form.remove();
-      reject(err);
-    }
+      resolve({received});
+    };
+    const timer = setTimeout(() => finish(false), 20000);
+    // Wait for the initial about:blank load, then listen for the POST response.
+    frame.onload = () => {
+      if(finished) return;
+      frame.onload = () => finish(true);
+      try{ form.submit(); }catch(err){
+        clearTimeout(timer); finished = true; form.remove();
+        summary.textContent = `${record.item}：送出失敗`;
+        reject(err);
+      }
+    };
+    responseBox().appendChild(details);
   });
 }
 
@@ -510,6 +571,9 @@ $("recordForm").addEventListener("submit", async e => {
     expiry: expiryMap[name]
   }));
 
+  try{ batch.forEach(submissionFields); }catch(err){ alert(err.message); return; }
+  responseBox().replaceChildren();
+
   const btn = $("submitBtn");
   btn.disabled = true;
   $("statusBox").innerHTML =
@@ -525,7 +589,7 @@ $("recordForm").addEventListener("submit", async e => {
     }
 
     $("statusBox").innerHTML =
-      `<span class="status-ok">已執行 ${sent} 筆 Google Form 送出。</span>`;
+      `<span class="status-warn">已執行 ${sent} 筆送出，請展開下方 Google 回應頁確認收件，再核對 Sheet。程式無法跨網站讀取收件結果。</span>`;
 
     SELECTED.clear();
     $("paymentStatus").value = "";
