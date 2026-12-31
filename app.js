@@ -115,12 +115,28 @@ function batchStock(name, expiry){
   return hit ? Number(hit.stock) : NaN;
 }
 
+function sortedDatedBatches(name){
+  return (STOCK_BATCHES[name] || [])
+    .filter(x => x.expiry)
+    .sort((a,b) => {
+      // 尚有庫存的批次優先；同一組依效期由早到晚排列。
+      const hasStock = row => Number.isFinite(Number(row.stock)) && Number(row.stock) > 0;
+      const stockPriority = Number(hasStock(b)) - Number(hasStock(a));
+      if(stockPriority) return stockPriority;
+
+      const aDate = expirySortValue(a.expiry);
+      const bDate = expirySortValue(b.expiry);
+      if(aDate === bDate) return 0;
+      if(!Number.isFinite(aDate)) return 1;
+      if(!Number.isFinite(bDate)) return -1;
+      return aDate - bDate;
+    });
+}
+
 function expiryOptionsHtml(name, selectedValue=""){
   const batches = [...(STOCK_BATCHES[name] || [])];
 
-  const dated = batches
-    .filter(x => x.expiry)
-    .sort((a,b) => expirySortValue(b.expiry) - expirySortValue(a.expiry));
+  const dated = sortedDatedBatches(name);
 
   const old = batches.filter(x => !x.expiry);
 
@@ -148,9 +164,7 @@ function expiryOptionsHtml(name, selectedValue=""){
 }
 
 function defaultExpiry(name){
-  const dated = [...(STOCK_BATCHES[name] || [])]
-    .filter(x => x.expiry)
-    .sort((a,b) => expirySortValue(b.expiry) - expirySortValue(a.expiry));
+  const dated = sortedDatedBatches(name);
 
   if(dated.length) return dated[0].expiry;
 
